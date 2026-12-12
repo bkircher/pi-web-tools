@@ -13,26 +13,19 @@ require the [Obscura headless browser] CLI (`obscura`) on `PATH`.
 [Obscura headless browser]: https://github.com/h4ckf0r0day/obscura
 
 
-Tools
------
+Providers
+---------
 
-### web\_search
+Choose the provider for `web_search` in `web-search.json` in pi's agent
+directory (normally `~/.pi/agent/web-search.json`). The tool reads this file
+before every search, including cache hits. To switch providers, change the
+`provider` field. No restart is needed.
 
-Returns ranked titles, URLs, and optional snippets without fetching the result
-pages. Use `web_search` for discovery and `web_fetch` to read a specific page.
+Only the selected provider receives your query. The tool never retries or
+switches providers on an error, a challenge, or an empty result. This setting
+does not affect `web_fetch`.
 
-Parameters:
-
- -  `query`: search query, 1–500 characters.
- -  `limit`: optional number of results to return, 1–20. Defaults to 10.
-
-Configure search in `web-search.json` in pi's agent directory (normally
-`~/.pi/agent/web-search.json`). The tool reads this file before each search,
-including cache hits. Successful searches are cached in memory for two minutes.
-The summary shows the provider, result count, output size, elapsed time, and
-cache status. The tool never retries or switches providers on failure.
-
-#### Brave Search (default)
+### Brave Search (default)
 
 Create `web-search.json` with your Brave Web Search API key. Keep the directory
 private and set the file mode to `0600` because the key is stored in plain text.
@@ -55,20 +48,43 @@ fails. Each cache miss sends one request to the [Brave Web Search API] using
 [Brave Web Search API]: https://api-dashboard.search.brave.com/api-reference/web/search/get/index.html.md
 [POST]: https://api-dashboard.search.brave.com/api-reference/web/search/post/index.html.md
 
-#### DuckDuckGo HTML
+### DuckDuckGo HTML
 
-To use DuckDuckGo without an API key, set `web-search.json` to:
+Install [Obscura][Obscura headless browser] and make sure `obscura` is on
+`PATH`. No API key is required. Set `web-search.json` to:
 
 ~~~~ json
 {"provider": "ddg-html-search"}
 ~~~~
 
-Obscura opens DuckDuckGo's HTML search and evaluates JavaScript to check the
-final page URL, detect challenges, and extract up to 20 results. Concurrent
-DuckDuckGo searches are serialized, and queued searches start at least one
-second apart. A detected anti-bot challenge fails the search.
+Obscura runs a fixed script on DuckDuckGo's HTML search page. The provider
+checks the final host and reports an error if it detects an anti-bot challenge.
+DuckDuckGo searches run one at a time, with at least one second between queued
+starts.
 
-### web\_fetch
+The provider extracts up to 20 results per search. The tool applies `limit`
+after caching, so increasing it for the same query does not trigger another
+search while the results are cached.
+
+
+Tools
+-----
+
+### `web_search`
+
+Returns ranked titles, URLs, and optional snippets without fetching the result
+pages. Use `web_search` for discovery and `web_fetch` to read a specific page.
+See [Providers](#providers) for setup.
+
+Parameters:
+
+ -  `query`: search query, 1–500 characters.
+ -  `limit`: optional number of results to return, 1–20. Defaults to 10.
+
+Successful searches are cached in memory for two minutes. The summary shows
+the provider, result count, output size, elapsed time, and cache status.
+
+### `web_fetch`
 
 Fetches a specific URL with the [`obscura`] CLI.
 
@@ -132,8 +148,9 @@ Output limits:
 Known issues
 ------------
 
-Obscura enforces network-address restrictions for both tools, including in
-`--stealth` mode. The extension checks tool inputs and limits tool output.
+Obscura enforces network-address restrictions for DuckDuckGo HTML and
+`web_fetch`, including in `--stealth` mode. The extension checks tool inputs
+and limits tool output.
 
  -  Sensitive URL detection is heuristic. Query and fragment data is inspected
     with a maximum of two URL-form decoding passes; token-like values hidden

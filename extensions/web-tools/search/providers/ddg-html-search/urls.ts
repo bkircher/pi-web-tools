@@ -1,4 +1,4 @@
-import type { SearchResult } from "./types.js";
+import type { SearchResult } from "../../types.js";
 
 /** Untrusted links from DuckDuckGo's evaluation script, including relative and redirected URLs. */
 export type UntrustedResult = {

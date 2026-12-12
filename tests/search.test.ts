@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { createSearchTool } from "../extensions/web-tools/search/tool.ts";
 import { ObscuraError, type Exec } from "../extensions/web-tools/shared/obscura.ts";
-import { searchDuckDuckGo, type RunObscura } from "../extensions/web-tools/search/execute.ts";
-import { normalizePage } from "../extensions/web-tools/search/results.ts";
+import type { RunObscura } from "../extensions/web-tools/search/providers/ddg-html-search/index.ts";
 import { scan as scanOutput } from "../extensions/web-tools/shared/output.ts";
-
-const unusedExec: Exec = async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false });
+import { createExecution, searchPage } from "./ddg-fixtures.ts";
 
 const validEvaluation = {
 	pageUrl: "https://html.duckduckgo.com/html/?q=example",
@@ -13,24 +13,15 @@ const validEvaluation = {
 	results: [{ title: "Example", href: "https://example.com/", snippet: "Example page" }],
 };
 
-async function createExecution(value: unknown, stderr?: string) {
-	const scan = await scanOutput([Buffer.from(JSON.stringify(value))]);
-	assert.equal(scan.truncated, false);
-	return {
-		output: scan,
-		...(stderr ? { stderr } : {}),
-	};
-}
-
 async function createTextExecution(text: string) {
 	const output = await scanOutput([Buffer.from(text)]);
 	assert.equal(output.truncated, false);
 	return { output };
 }
 
-test("returns normalized search results", async () => {
-	let capturedRequest: Parameters<RunObscura>[0] | undefined;
-	let capturedOptions: Parameters<RunObscura>[1] | undefined;
+test("runs a fixed evaluation through Obscura and returns normalized search results", async (context) => {
+	const exec = context.mock.fn<Exec>(async () => assert.fail("Unexpected subprocess"));
+	const signal = new AbortController().signal;
 	const execution = await createExecution(
 		{
 			pageUrl: "https://html.duckduckgo.com/html/?q=fixed-evaluation-test",
@@ -47,77 +38,75 @@ test("returns normalized search results", async () => {
 		},
 		"browser warning",
 	);
-	const runObscura: RunObscura = async (request, options) => {
-		capturedRequest = request;
-		capturedOptions = options;
-		return execution;
-	};
+	const runObscura = context.mock.fn<RunObscura>(async () => execution);
 
-	const response = await searchDuckDuckGo("fixed evaluation test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const response = await searchPage(runObscura, { query: "fixed evaluation test", exec, signal });
 
-	assert.deepEqual(normalizePage(response, 20), {
+	assert.deepEqual(response, {
 		searchUrl: "https://html.duckduckgo.com/html/?q=fixed+evaluation+test&kl=wt-wt&kp=-1",
 		results: [{ title: "Example Docs", url: "https://example.com/docs", snippet: "Read more" }],
 		stderr: "browser warning",
 	});
-	assert.ok(capturedRequest?.mode === "eval");
+	assert.equal(runObscura.mock.callCount(), 1);
+	const [capturedRequest, capturedOptions] = runObscura.mock.calls[0].arguments;
+	assert.equal(capturedRequest.mode, "eval");
 	assert.equal(capturedRequest.url, "https://html.duckduckgo.com/html/?q=fixed+evaluation+test&kl=wt-wt&kp=-1");
 	assert.equal(capturedRequest.waitUntil, "domcontentloaded");
 	assert.equal(capturedRequest.wait, 0);
 	assert.equal(capturedRequest.timeout, 10);
 	assert.equal(capturedRequest.script.includes("fixed evaluation test"), false);
-	assert.equal(capturedOptions?.cwd, "/project");
-	assert.equal(capturedOptions?.exec, unusedExec);
+	assert.equal(capturedOptions.cwd, "/project");
+	assert.equal(capturedOptions.exec, exec);
+	assert.equal(capturedOptions.signal, signal);
 });
 
 test("limits search stderr", async () => {
 	const execution = await createExecution(validEvaluation, "a".repeat(100_000));
 	const runObscura: RunObscura = async () => execution;
 
-	const response = await searchDuckDuckGo("stderr limit test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const response = await searchPage(runObscura);
 
-	const { stderr } = normalizePage(response, 20);
+	const { stderr } = response;
 	assert.equal(Buffer.byteLength(stderr ?? "", "utf8"), 51_200);
 	assert.match(stderr ?? "", /\[Search diagnostic truncated: 2000-line or 50\.0KB limit reached\.\]$/u);
 });
 
-test("reports a DuckDuckGo anti-bot challenge", async (context) => {
+test("reports a DuckDuckGo challenge without retrying or falling back to Brave", async (context) => {
+	context.mock.timers.enable({ apis: ["Date"] });
 	const execution = await createExecution({ ...validEvaluation, challenge: true });
 	const runObscura = context.mock.fn<RunObscura>(async () => execution);
-	const exec = context.mock.fn<Exec>(unusedExec);
+	const exec = context.mock.fn<Exec>(async () => assert.fail("Unexpected subprocess"));
+	const fetch = context.mock.fn(async () => assert.fail("Unexpected HTTP request"));
+	const tool = createSearchTool(
+		{ exec },
+		{
+			runObscura,
+			fetch,
+			readConfig: async () =>
+				'{"provider":"ddg-html-search","providers":{"brave-search":{"apiKey":"brave-sentinel"}}}',
+		},
+	);
+	const ctx = { cwd: "/project" } as ExtensionToolContext;
 
-	const result = searchDuckDuckGo("challenge test", {
-		exec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = tool.execute("search", { query: "example" }, undefined, undefined, ctx);
 
 	await assert.rejects(result, {
+		code: "challenge",
 		message: "DuckDuckGo blocked the search with an anti-bot challenge",
 	});
 	assert.equal(runObscura.mock.callCount(), 1);
 	assert.equal(exec.mock.callCount(), 0);
+	assert.equal(fetch.mock.callCount(), 0);
 });
 
 test("rejects malformed Obscura output", async () => {
 	const execution = await createTextExecution("not JSON");
 	const runObscura: RunObscura = async () => execution;
 
-	const result = searchDuckDuckGo("malformed output test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, {
+		code: "invalid-response",
 		message: "DuckDuckGo search failed through Obscura: Obscura returned invalid JSON",
 	});
 });
@@ -130,13 +119,10 @@ test("rejects truncated Obscura output", async () => {
 	};
 	const runObscura: RunObscura = async () => execution;
 
-	const result = searchDuckDuckGo("truncated output test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, {
+		code: "invalid-response",
 		message: "DuckDuckGo search failed through Obscura: Obscura returned truncated evaluation output",
 	});
 });
@@ -145,13 +131,10 @@ test("rejects an unexpected final host", async () => {
 	const execution = await createExecution({ ...validEvaluation, pageUrl: "https://evil.example/search" });
 	const runObscura: RunObscura = async () => execution;
 
-	const result = searchDuckDuckGo("final host test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, {
+		code: "invalid-response",
 		message: "DuckDuckGo search failed through Obscura: Obscura returned an unexpected final host: evil.example",
 	});
 });
@@ -163,13 +146,10 @@ test("rejects invalid search result fields", async () => {
 	});
 	const runObscura: RunObscura = async () => execution;
 
-	const result = searchDuckDuckGo("invalid fields test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, {
+		code: "invalid-response",
 		message: "DuckDuckGo search failed through Obscura: Obscura returned invalid search result fields",
 	});
 });
@@ -179,13 +159,9 @@ test("reports search process timeouts", async () => {
 		throw new ObscuraError("timeout", "obscura fetch timed out");
 	};
 
-	const result = searchDuckDuckGo("timeout test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
-	await assert.rejects(result, { message: "DuckDuckGo search timed out after 20 seconds" });
+	await assert.rejects(result, { code: "timeout", message: "DuckDuckGo search timed out after 20 seconds" });
 });
 
 test("does not infer timeouts from error text", async () => {
@@ -193,13 +169,10 @@ test("does not infer timeouts from error text", async () => {
 		throw new ObscuraError("command-failed", "obscura fetch failed with exit code 2: invalid timeout argument");
 	};
 
-	const result = searchDuckDuckGo("invalid timeout argument test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, {
+		code: "transport",
 		message:
 			"DuckDuckGo search failed through Obscura: obscura fetch failed with exit code 2: invalid timeout argument",
 	});
@@ -210,11 +183,7 @@ test("limits search failure diagnostics", async () => {
 		throw new ObscuraError("command-failed", "a".repeat(100_000));
 	};
 
-	const result = searchDuckDuckGo("failure limit test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, (error) => {
 		assert.ok(error instanceof Error);
@@ -231,14 +200,19 @@ test("reports search cancellation", async () => {
 		throw new DOMException("The operation was aborted", "AbortError");
 	};
 
-	const result = searchDuckDuckGo("cancellation test", {
-		exec: unusedExec,
-		cwd: "/project",
-		signal: controller.signal,
-		runObscura,
-	});
+	const result = searchPage(runObscura, { signal: controller.signal });
 
-	await assert.rejects(result, { message: "Operation aborted" });
+	await assert.rejects(result, { code: "cancelled", message: "Operation aborted" });
+});
+
+test("reports cancellation from Obscura without exposing its reason", async () => {
+	const runObscura: RunObscura = async () => {
+		throw new ObscuraError("cancelled", "private reason");
+	};
+
+	const result = searchPage(runObscura);
+
+	await assert.rejects(result, { code: "cancelled", message: "Operation aborted" });
 });
 
 test("reports command failures", async () => {
@@ -248,11 +222,7 @@ test("reports command failures", async () => {
 		throw new ObscuraError("command-failed", "obscura fetch failed with exit code 2: navigation failed");
 	};
 
-	const result = searchDuckDuckGo("command failure test", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura,
-	});
+	const result = searchPage(runObscura);
 
 	await assert.rejects(result, {
 		message: "DuckDuckGo search failed through Obscura: obscura fetch failed with exit code 2: navigation failed",

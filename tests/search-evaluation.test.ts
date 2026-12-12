@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { searchDuckDuckGo, type RunObscura } from "../extensions/web-tools/search/execute.ts";
-import type { Exec } from "../extensions/web-tools/shared/obscura.ts";
-import { normalizePage } from "../extensions/web-tools/search/results.ts";
-import { scan } from "../extensions/web-tools/shared/output.ts";
-
-const unusedExec: Exec = async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false });
+import type { RunObscura } from "../extensions/web-tools/search/providers/ddg-html-search/index.ts";
+import { createExecution, searchPage } from "./ddg-fixtures.ts";
 
 const resultLink = {
 	textContent: " Example ",
@@ -21,9 +17,7 @@ function evaluatePage(document: object): RunObscura {
 			document,
 			location: { href: request.url },
 		});
-		const output = await scan([Buffer.from(JSON.stringify(value))]);
-		assert.equal(output.truncated, false);
-		return { output };
+		return createExecution(value);
 	};
 }
 
@@ -33,15 +27,9 @@ test("extracts results from rendered pages", async () => {
 		querySelectorAll: () => [resultLink],
 	};
 
-	const response = await searchDuckDuckGo("example", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura: evaluatePage(document),
-	});
+	const response = await searchPage(evaluatePage(document));
 
-	assert.deepEqual(normalizePage(response, 20).results, [
-		{ title: "Example", url: "https://example.com/", snippet: "Example page" },
-	]);
+	assert.deepEqual(response.results, [{ title: "Example", url: "https://example.com/", snippet: "Example page" }]);
 });
 
 test("extracts results without snippets", async () => {
@@ -50,13 +38,9 @@ test("extracts results without snippets", async () => {
 		querySelectorAll: () => [{ ...resultLink, closest: () => null }],
 	};
 
-	const response = await searchDuckDuckGo("example", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura: evaluatePage(document),
-	});
+	const response = await searchPage(evaluatePage(document));
 
-	assert.deepEqual(normalizePage(response, 20).results, [{ title: "Example", url: "https://example.com/" }]);
+	assert.deepEqual(response.results, [{ title: "Example", url: "https://example.com/" }]);
 });
 
 test("returns no results when result links are missing", async () => {
@@ -65,11 +49,7 @@ test("returns no results when result links are missing", async () => {
 		querySelectorAll: () => [],
 	};
 
-	const response = await searchDuckDuckGo("example", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura: evaluatePage(document),
-	});
+	const response = await searchPage(evaluatePage(document));
 
 	assert.deepEqual(response.results, []);
 });
@@ -104,14 +84,10 @@ test("limits extracted results to 20", async () => {
 		querySelectorAll: () => links,
 	};
 
-	const response = await searchDuckDuckGo("example", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura: evaluatePage(document),
-	});
+	const response = await searchPage(evaluatePage(document));
 
 	assert.equal(response.results.length, 20);
-	assert.deepEqual(normalizePage(response, 20).results.at(-1), {
+	assert.deepEqual(response.results.at(-1), {
 		title: "Example",
 		url: "https://example.com/20",
 		snippet: "Example page",
@@ -127,11 +103,7 @@ test("rejects anti-bot challenge pages", async () => {
 		querySelectorAll: () => [],
 	};
 
-	const result = searchDuckDuckGo("example", {
-		exec: unusedExec,
-		cwd: "/project",
-		runObscura: evaluatePage(document),
-	});
+	const result = searchPage(evaluatePage(document));
 
 	await assert.rejects(result, { message: "DuckDuckGo blocked the search with an anti-bot challenge" });
 });

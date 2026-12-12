@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveResults, type UntrustedResult } from "../extensions/web-tools/search/duckduckgo.ts";
-import { normalizeResults } from "../extensions/web-tools/search/results.ts";
+import { createExecution, searchPage } from "./ddg-fixtures.ts";
 
-function normalizeDuckDuckGoResults(rows: UntrustedResult[]) {
-	return normalizeResults(resolveResults(rows), 20);
+async function searchLinks(results: unknown[]) {
+	const page = await searchPage(({ url }) => createExecution({ pageUrl: url, challenge: false, results }));
+	return page.results;
 }
 
-test("normalizes result text and redirect URLs", () => {
+test("normalizes result text and redirect URLs", async () => {
 	const rawResults = [
 		{
 			title: "  Example \n Docs  ",
@@ -16,7 +16,7 @@ test("normalizes result text and redirect URLs", () => {
 		},
 	];
 
-	const results = normalizeDuckDuckGoResults(rawResults);
+	const results = await searchLinks(rawResults);
 
 	assert.deepEqual(results, [
 		{
@@ -27,35 +27,54 @@ test("normalizes result text and redirect URLs", () => {
 	]);
 });
 
-test("preserves non-DuckDuckGo URLs with uddg parameters", () => {
+test("preserves non-DuckDuckGo URLs with uddg parameters", async () => {
 	const href = "https://example.com/?uddg=https%3A%2F%2Fevil.example%2F";
 
-	const results = normalizeDuckDuckGoResults([{ title: "Example", href }]);
+	const results = await searchLinks([{ title: "Example", href }]);
 
 	assert.deepEqual(results, [{ title: "Example", url: "https://example.com/?uddg=https%3A%2F%2Fevil.example%2F" }]);
 });
 
-test("preserves DuckDuckGo URLs outside the redirect path", () => {
+test("preserves DuckDuckGo URLs outside the redirect path", async () => {
 	const href = "https://duckduckgo.com/search/?uddg=https%3A%2F%2Fevil.example%2F";
 
-	const results = normalizeDuckDuckGoResults([{ title: "Example", href }]);
+	const results = await searchLinks([{ title: "Example", href }]);
 
 	assert.deepEqual(results, [
 		{ title: "Example", url: "https://duckduckgo.com/search/?uddg=https%3A%2F%2Fevil.example%2F" },
 	]);
 });
 
-test("omits duplicate, unsafe, and empty results", () => {
+test("resolves relative links and only unwraps redirects on DuckDuckGo hosts", async () => {
+	const rows = [
+		{ title: "Relative", href: "/about" },
+		{ title: "Redirect", href: "/l/?uddg=https%3A%2F%2Fexample.com%2F" },
+		{ title: "Other host", href: "https://notduckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2F" },
+	];
+
+	const results = await searchLinks(rows);
+
+	assert.deepEqual(results, [
+		{ title: "Relative", url: "https://html.duckduckgo.com/about" },
+		{ title: "Redirect", url: "https://example.com/" },
+		{ title: "Other host", url: "https://notduckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2F" },
+	]);
+});
+
+test("omits duplicate, unsafe, and empty results", async () => {
 	const rawResults = [
 		{ title: "First", href: "https://example.com/" },
 		{ title: "Duplicate", href: "https://example.com/" },
 		{ title: "Script", href: "javascript:alert(1)" },
 		{ title: "Mail", href: "mailto:test@example.com" },
+		{ title: "Unsafe redirect", href: "/l/?uddg=javascript%3Aalert(1)" },
+		{ title: "Invalid redirect", href: "/l/?uddg=not-a-url" },
+		{ title: "Credentials", href: "https://user:password@example.com/" },
 		{ title: "Empty link", href: "  " },
 		{ title: "", href: "https://empty.example/" },
 	];
 
-	const results = normalizeDuckDuckGoResults(rawResults);
+	const results = await searchLinks(rawResults);
 
 	assert.deepEqual(results, [{ title: "First", url: "https://example.com/" }]);
 });

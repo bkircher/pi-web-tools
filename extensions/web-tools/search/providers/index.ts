@@ -1,9 +1,8 @@
 import type { Exec } from "../../shared/obscura.js";
-import { searchDuckDuckGo, type RunObscura } from "../execute.js";
-import { MAX_RESULTS } from "../parameters.js";
-import { createScheduler, type SearchPolicy } from "../runner.js";
+import type { SearchPolicy } from "../runner.js";
 import type { SearchProvider } from "../types.js";
 import { brave, createBraveSearch } from "./brave-search.js";
+import { createDdgHtmlSearch, ddg, ddgPolicy, type RunObscura } from "./ddg-html-search/index.js";
 import { createHttpClient, type HttpOptions } from "./http.js";
 
 type ProviderFactory = {
@@ -23,9 +22,6 @@ export interface ProviderDependencies extends HttpOptions {
 	runObscura?: RunObscura;
 }
 
-const ddg = { id: "ddg-html-search", name: "DuckDuckGo" };
-const scheduleDdg = createScheduler({ intervalMs: 1000 });
-
 export function createProviderRegistry(
 	exec: Exec,
 	{ runObscura, fetch, deadline }: ProviderDependencies,
@@ -39,15 +35,8 @@ export function createProviderRegistry(
 	});
 	providers.set(ddg.id, {
 		name: ddg.name,
-		policy: {
-			fixedLimit: MAX_RESULTS,
-			normalizeQuery: (query) => query.replace(/\s+/gu, " ").toLowerCase(),
-			schedule: scheduleDdg,
-		},
-		create: () => ({
-			...ddg,
-			search: (query, { cwd, signal }) => searchDuckDuckGo(query, { exec, cwd, signal, runObscura }),
-		}),
+		policy: ddgPolicy,
+		create: () => createDdgHtmlSearch(exec, runObscura),
 	});
 
 	return { defaultId: brave.id, providers };

@@ -3,28 +3,29 @@ import test from "node:test";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Value } from "typebox/value";
 import type { Execution } from "../extensions/web-tools/shared/obscura.ts";
-import { scan as scanOutput } from "../extensions/web-tools/shared/output.ts";
 import { createSearchTool, outputSchema as webSearchOutputSchema } from "../extensions/web-tools/search/tool.ts";
-import type { RunObscura } from "../extensions/web-tools/search/execute.ts";
+import type { RunObscura } from "../extensions/web-tools/search/providers/ddg-html-search/index.ts";
+import { createExecution as evaluation } from "./ddg-fixtures.ts";
 
 const toolContext = { cwd: "/project" } as ExtensionToolContext;
 
 function getSearchTool(runObscura: RunObscura) {
 	return createSearchTool(
-		{ exec: async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false }) },
-		{ runObscura, readConfig: async () => '{"provider":"ddg-html-search"}' },
+		{ exec: async () => assert.fail("Unexpected subprocess") },
+		{
+			runObscura,
+			readConfig: async () => '{"provider":"ddg-html-search"}',
+			fetch: async () => assert.fail("Unexpected HTTP request"),
+		},
 	);
 }
 
-async function createExecution(title = "Example", href = "https://example.com/"): Promise<Execution> {
-	const text = JSON.stringify({
+function createExecution(title = "Example", href = "https://example.com/"): Promise<Execution> {
+	return evaluation({
 		pageUrl: "https://html.duckduckgo.com/html/?q=example",
 		challenge: false,
 		results: [{ title, href }],
 	});
-	const output = await scanOutput([Buffer.from(text)]);
-	assert.equal(output.truncated, false);
-	return { output };
 }
 
 test("keeps caches separate across registrations", async () => {
@@ -157,6 +158,36 @@ test("cancels queued searches without waiting", async () => {
 	assert.ok(cancellationBeforeFirstCompleted instanceof Error);
 	assert.equal(cancellationBeforeFirstCompleted.message, "Operation aborted");
 	assert.equal(secondCalls, 0);
+});
+
+test("holds the DDG queue until a cancelled process settles and discards its late results", async (context) => {
+	context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+	const started = Promise.withResolvers<void>();
+	const pending = Promise.withResolvers<Execution>();
+	const caller = new AbortController();
+	const runObscura = context.mock.fn<RunObscura>(async () => createExecution("Fresh"));
+	runObscura.mock.mockImplementationOnce(async () => {
+		started.resolve();
+		return pending.promise;
+	});
+	const tool = getSearchTool(runObscura);
+	const params = { query: "cancelled search" };
+
+	const first = tool.execute("first", params, caller.signal, undefined, toolContext);
+	await started.promise;
+	caller.abort("private reason");
+	await assert.rejects(first, { code: "cancelled", message: "Operation aborted" });
+	const retry = tool.execute("retry", params, undefined, undefined, toolContext);
+	context.mock.timers.tick(1000);
+	await new Promise<void>((resolve) => setImmediate(resolve));
+
+	assert.equal(runObscura.mock.calls[0].arguments[1].signal, caller.signal);
+	assert.equal(runObscura.mock.callCount(), 1);
+	pending.resolve(await createExecution("Late"));
+	const result = await retry;
+	assert.equal(runObscura.mock.callCount(), 2);
+	assert.equal(result.details?.cached, false);
+	assert.equal(result.details?.results[0]?.title, "Fresh");
 });
 
 test("cancels searches during the queue delay", async (context) => {
@@ -303,20 +334,77 @@ test("reuses cached results for queued searches", async (context) => {
 	assert.equal(Value.Check(webSearchOutputSchema, second.structuredContent), true);
 });
 
-test("declares annotations and structuredContent for web_search results and empty results", async () => {
-	const tool = getSearchTool(async (_request) => {
-		const payload = JSON.stringify({
-			pageUrl: "https://html.duckduckgo.com/html/?q=structured",
-			challenge: false,
-			results: [
-				{ title: "One", href: "https://example.com/1", snippet: "First snippet" },
-				{ title: "Two", href: "https://example.com/2" },
-			],
-		});
-		const output = await scanOutput([Buffer.from(payload)]);
-		assert.equal(output.truncated, false);
-		return { output, stderr: "browser notice" };
+test("Brave runs while DDG is busy and switching providers keeps their caches separate", async (context) => {
+	context.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 });
+	const started = Promise.withResolvers<void>();
+	const pending = Promise.withResolvers<Execution>();
+	const runObscura = context.mock.fn<RunObscura>(async () => {
+		started.resolve();
+		return pending.promise;
 	});
+	const fetch = context.mock.fn(async () => Response.json({ type: "search" }));
+	let provider = "ddg-html-search";
+	const tool = createSearchTool(
+		{ exec: async () => assert.fail("Unexpected subprocess") },
+		{
+			runObscura,
+			fetch,
+			deadline: () => new AbortController().signal,
+			readConfig: async () =>
+				JSON.stringify({ provider, providers: { "brave-search": { apiKey: "brave-sentinel" } } }),
+		},
+	);
+	const params = { query: "example", limit: 20 };
+
+	const ddg = tool.execute("ddg", params, undefined, undefined, toolContext);
+	await started.promise;
+	provider = "brave-search";
+	const brave = await tool.execute("brave", params, undefined, undefined, toolContext);
+	pending.resolve(await createExecution("DuckDuckGo result"));
+	await ddg;
+	const braveHit = await tool.execute("brave-hit", params, undefined, undefined, toolContext);
+	provider = "ddg-html-search";
+	const ddgHit = await tool.execute("ddg-hit", params, undefined, undefined, toolContext);
+
+	assert.equal(fetch.mock.callCount(), 1);
+	assert.equal(runObscura.mock.callCount(), 1);
+	assert.doesNotMatch(JSON.stringify(runObscura.mock.calls[0].arguments), /brave-sentinel/u);
+	assert.equal(brave.details?.provider, "brave-search");
+	assert.equal(brave.details?.cached, false);
+	assert.equal(braveHit.details?.cached, true);
+	assert.deepEqual(braveHit.details?.results, []);
+	assert.equal(ddgHit.details?.provider, "ddg-html-search");
+	assert.equal(ddgHit.details?.cached, true);
+	assert.equal(ddgHit.details?.results[0]?.title, "DuckDuckGo result");
+});
+
+test("DDG caches the full page across limits, case and whitespace changes", async (context) => {
+	context.mock.timers.enable({ apis: ["Date"] });
+	const runObscura = context.mock.fn<RunObscura>(({ url }) =>
+		evaluation(
+			{
+				pageUrl: url,
+				challenge: false,
+				results: [
+					{ title: "One", href: "https://example.com/1", snippet: "First snippet" },
+					{ title: "Two", href: "https://example.com/2" },
+				],
+			},
+			"browser notice",
+		),
+	);
+	const tool = getSearchTool(runObscura);
+
+	const limited = await tool.execute(
+		"limited",
+		{ query: "Two  results", limit: 1 },
+		undefined,
+		undefined,
+		toolContext,
+	);
+	const full = await tool.execute("full", { query: "two results", limit: 20 }, undefined, undefined, toolContext);
+
+	assert.equal(runObscura.mock.callCount(), 1);
 
 	assert.deepEqual(tool.annotations, {
 		readOnlyHint: true,
@@ -325,27 +413,26 @@ test("declares annotations and structuredContent for web_search results and empt
 	});
 	assert.equal(tool.outputSchema, webSearchOutputSchema);
 
-	const limited = await tool.execute("limited", { query: "structured", limit: 1 }, undefined, undefined, toolContext);
 	assert.deepEqual(limited.structuredContent, {
 		provider: "ddg-html-search",
-		query: "structured",
-		searchUrl: "https://html.duckduckgo.com/html/?q=structured&kl=wt-wt&kp=-1",
+		query: "Two  results",
+		searchUrl: "https://html.duckduckgo.com/html/?q=Two++results&kl=wt-wt&kp=-1",
 		cached: false,
 		results: [{ title: "One", url: "https://example.com/1", snippet: "First snippet" }],
 		stderr: "browser notice",
 	});
 	assert.equal(Value.Check(webSearchOutputSchema, limited.structuredContent), true);
 
-	const emptyTool = getSearchTool(async () => {
-		const payload = JSON.stringify({
-			pageUrl: "https://html.duckduckgo.com/html/?q=empty",
-			challenge: false,
-			results: [],
-		});
-		const output = await scanOutput([Buffer.from(payload)]);
-		assert.equal(output.truncated, false);
-		return { output };
-	});
+	assert.equal(full.details?.cached, true);
+	assert.deepEqual(full.details?.results, [
+		{ title: "One", url: "https://example.com/1", snippet: "First snippet" },
+		{ title: "Two", url: "https://example.com/2" },
+	]);
+});
+
+test("returns structured content for empty DDG results", async () => {
+	const emptyTool = getSearchTool(({ url }) => evaluation({ pageUrl: url, challenge: false, results: [] }));
+
 	const empty = await emptyTool.execute("empty", { query: "empty" }, undefined, undefined, toolContext);
 	assert.deepEqual(empty.content, [{ type: "text", text: "No search results found." }]);
 	assert.deepEqual(empty.structuredContent, {

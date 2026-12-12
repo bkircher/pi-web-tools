@@ -11,13 +11,17 @@ import {
 	renderSearchResult as renderWebSearchResult,
 } from "../extensions/web-tools/search/render.ts";
 import type { Details as SearchDetails } from "../extensions/web-tools/search/types.ts";
+import type { RenderContext } from "../extensions/web-tools/shared/render.ts";
 
 const theme = {
 	fg: (_color: string, text: string) => text,
 	bold: (text: string) => text,
 } satisfies Pick<Theme, "fg" | "bold">;
 
-const renderContext = { isError: false };
+const renderContext: RenderContext = {
+	isError: false,
+	keyHint: (_keybinding, description) => `ctrl+o ${description}`,
+};
 
 function renderLines(component: { render(width: number): readonly string[] }): string[] {
 	return component.render(500).map((line) => line.trimEnd());
@@ -79,7 +83,7 @@ test("hides web_search content when collapsed", () => {
 
 	const component = renderWebSearchResult(result, { expanded: false, isPartial: false }, theme, renderContext);
 
-	assert.deepEqual(renderLines(component), ["✓ · Obscura · 2 results · 123B output · 42ms"]);
+	assert.deepEqual(renderLines(component), ["✓ · Obscura · 2 results · 123B output · 42ms (ctrl+o to expand)"]);
 });
 
 test("shows web_search content when expanded", () => {
@@ -123,7 +127,7 @@ test("hides web_fetch content when collapsed", () => {
 
 	const component = renderWebFetchResult(result, { expanded: false, isPartial: false }, theme, renderContext);
 
-	assert.deepEqual(renderLines(component), ["✓ markdown · 2.0KB output · 750ms"]);
+	assert.deepEqual(renderLines(component), ["✓ markdown · 2.0KB output · 750ms (ctrl+o to expand)"]);
 });
 
 test("shows web_fetch content when expanded", () => {
@@ -137,4 +141,25 @@ test("shows web_fetch content when expanded", () => {
 		"",
 		"Fetched page content",
 	]);
+});
+
+test("omits expand hint when collapsed result has no text output", () => {
+	const fetchResult = { ...createFetchResult(), content: [] };
+	const searchResult = { ...createSearchResult(), content: [] };
+
+	const fetchComponent = renderWebFetchResult(
+		fetchResult,
+		{ expanded: false, isPartial: false },
+		theme,
+		renderContext,
+	);
+	const searchComponent = renderWebSearchResult(
+		searchResult,
+		{ expanded: false, isPartial: false },
+		theme,
+		renderContext,
+	);
+
+	assert.deepEqual(renderLines(fetchComponent), ["✓ markdown · 2.0KB output · 750ms"]);
+	assert.deepEqual(renderLines(searchComponent), ["✓ · Obscura · 1 result · 123B output · 3ms · cached"]);
 });

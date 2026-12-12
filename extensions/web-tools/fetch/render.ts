@@ -1,6 +1,6 @@
 import { formatSize, type AgentToolResult, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
-import { getResultText, type RenderContext, type RenderTheme } from "../shared/render.js";
+import { formatExpandHint, getResultText, type RenderContext, type RenderTheme } from "../shared/render.js";
 import type { FetchParameters } from "./parameters.js";
 import type { Details as FetchDetails } from "./types.js";
 
@@ -48,5 +48,6 @@ export function renderFetchResult(
 		`✓ ${mode} · ${formatSize(details.bytes)} output · ${details.elapsedMs}ms${truncationLabel}${stderrLabel}`,
 	);
 	if (expanded && output) text += `\n${theme.fg("toolOutput", output)}`;
+	else if (output) text += formatExpandHint(theme, context);
 	return new Text(text, 0, 0);
 }

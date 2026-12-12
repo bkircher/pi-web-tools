@@ -3,11 +3,11 @@ pi-web-tools
 
 Adds two tools to the [pi] coding agent:
 
- -  `web_search`, which searches DuckDuckGo, and
+ -  `web_search`, which uses Brave Search (default) or DuckDuckGo, and
  -  `web_fetch`, which fetches pages.
 
-Both tools use the excellent [Obscura headless browser]. The `obscura` CLI must
-be installed and available on `PATH`.
+Brave Search requires an API key but no browser. DuckDuckGo and `web_fetch`
+require the [Obscura headless browser] CLI (`obscura`) on `PATH`.
 
 [pi]: https://github.com/earendil-works/pi
 [Obscura headless browser]: https://github.com/h4ckf0r0day/obscura
@@ -18,24 +18,55 @@ Tools
 
 ### web\_search
 
-Opens DuckDuckGo's HTML search (`https://html.duckduckgo.com/html/?q=example`)
-through Obscura and returns result titles, URLs, and snippets.
-
-The tool uses JavaScript evaluation to read the
-final page URL, detect known DuckDuckGo challenge elements, and extract at most
-20 results.
+Returns ranked titles, URLs, and optional snippets without fetching the result
+pages. Use `web_search` for discovery and `web_fetch` to read a specific page.
 
 Parameters:
 
  -  `query`: search query, 1–500 characters.
  -  `limit`: optional number of results to return, 1–20. Defaults to 10.
 
-Use `web_search` for discovery. Its summary includes output size, result count,
-elapsed time, and cache status. Concurrent searches are serialized (to avoid
-DuckDuckGo anti-bot detection), and queued searches start at least one second
-apart. A detected anti-bot challenge fails the search. A failed search is not
-retried, and the tool does not fall back to a Node.js backend or any other
-backend.
+Configure search in `web-search.json` in pi's agent directory (normally
+`~/.pi/agent/web-search.json`). The tool reads this file before each search,
+including cache hits. Successful searches are cached in memory for two minutes.
+The summary shows the provider, result count, output size, elapsed time, and
+cache status. The tool never retries or switches providers on failure.
+
+#### Brave Search (default)
+
+Create `web-search.json` with your Brave Web Search API key. Keep the directory
+private and set the file mode to `0600` because the key is stored in plain text.
+
+~~~~ json
+{
+  "providers": {
+    "brave-search": {
+      "apiKey": "<Brave Search API key>"
+    }
+  }
+}
+~~~~
+
+Omitting `provider` selects `brave-search`. Without a valid key, the search
+fails. Each cache miss sends one request to the [Brave Web Search API] using
+[POST] and may incur charges on your Brave account. Queries are limited to
+75 words. Only web results are returned.
+
+[Brave Web Search API]: https://api-dashboard.search.brave.com/api-reference/web/search/get/index.html.md
+[POST]: https://api-dashboard.search.brave.com/api-reference/web/search/post/index.html.md
+
+#### DuckDuckGo HTML
+
+To use DuckDuckGo without an API key, set `web-search.json` to:
+
+~~~~ json
+{"provider": "ddg-html-search"}
+~~~~
+
+Obscura opens DuckDuckGo's HTML search and evaluates JavaScript to check the
+final page URL, detect challenges, and extract up to 20 results. Concurrent
+DuckDuckGo searches are serialized, and queued searches start at least one
+second apart. A detected anti-bot challenge fails the search.
 
 ### web\_fetch
 

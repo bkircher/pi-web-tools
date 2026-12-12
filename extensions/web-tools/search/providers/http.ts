@@ -9,6 +9,8 @@ export interface HttpOptions {
 	deadline?: (ms: number) => AbortSignal;
 }
 
+export type HttpClient = ReturnType<typeof createHttpClient>;
+
 interface SearchRequest {
 	readonly name: string;
 	readonly url: `https://${string}`;

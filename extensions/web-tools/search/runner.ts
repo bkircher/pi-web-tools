@@ -3,7 +3,7 @@ import { SearchError, throwIfAborted, waitFor } from "./errors.js";
 import { normalizePage, type NormalizedPage } from "./results.js";
 import type { SearchOptions, SearchProvider } from "./types.js";
 
-const CACHE_TTL_MS = 2 * 60 * 1000;
+const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
 
 type CacheEntry = { expiresAt: number; page: NormalizedPage };

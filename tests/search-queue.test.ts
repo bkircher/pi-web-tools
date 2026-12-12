@@ -60,6 +60,23 @@ test("keeps caches separate across registrations", async () => {
 	assert.equal(secondCached.details?.results[0]?.title, "Second registration");
 });
 
+test("search results expire after 15 minutes even if read just before expiry", async (context) => {
+	context.mock.timers.enable({ apis: ["Date"] });
+	const runObscura = context.mock.fn<RunObscura>(() => createExecution());
+	const tool = getSearchTool(runObscura);
+	const search = () => tool.execute("search", { query: "example" }, undefined, undefined, toolContext);
+	await search();
+
+	context.mock.timers.tick(899_999);
+	const hit = await search();
+	context.mock.timers.tick(1);
+	const expired = await search();
+
+	assert.equal(hit.details?.cached, true);
+	assert.equal(expired.details?.cached, false);
+	assert.equal(runObscura.mock.callCount(), 2);
+});
+
 test("rejects cached responses when cancelled", async () => {
 	const execution = await createExecution();
 	let calls = 0;

@@ -13,8 +13,8 @@ require the [Obscura headless browser] CLI (`obscura`) on `PATH`.
 [Obscura headless browser]: https://github.com/h4ckf0r0day/obscura
 
 
-Providers
----------
+Search providers
+----------------
 
 Choose the provider for `web_search` in `web-search.json` in pi's agent
 directory (normally `~/.pi/agent/web-search.json`). The tool reads this file
@@ -81,9 +81,6 @@ Parameters:
  -  `query`: search query, 1–500 characters.
  -  `limit`: optional number of results to return, 1–20. Defaults to 10.
 
-Successful searches are cached in memory for two minutes. The summary shows
-the provider, result count, output size, elapsed time, and cache status.
-
 ### `web_fetch`
 
 Fetches a specific URL with the [`obscura`] CLI.
@@ -143,22 +140,6 @@ Output limits:
     bounded preview returned to the model is retained in memory.
 
 [`obscura`]: https://github.com/h4ckf0r0day/obscura
-
-
-Known issues
-------------
-
-Obscura enforces network-address restrictions for DuckDuckGo HTML and
-`web_fetch`, including in `--stealth` mode. The extension checks tool inputs
-and limits tool output.
-
- -  Sensitive URL detection is heuristic. Query and fragment data is inspected
-    with a maximum of two URL-form decoding passes; token-like values hidden
-    more deeply inside nested URLs may be missed. Complete detection is
-    difficult to guarantee.
-
-Run pi under `sandbox-exec(1)` and use Little Snitch, or otherwise isolate pi
-from private data and infrastructure, to reduce the risk of exfiltration.
 
 
 Links

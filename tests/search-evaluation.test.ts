@@ -3,6 +3,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { searchDuckDuckGo, type RunObscura } from "../extensions/web-tools/search/execute.ts";
 import type { Exec } from "../extensions/web-tools/shared/obscura.ts";
+import { normalizePage } from "../extensions/web-tools/search/results.ts";
 import { scan } from "../extensions/web-tools/shared/output.ts";
 
 const unusedExec: Exec = async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false });
@@ -38,7 +39,9 @@ test("extracts results from rendered pages", async () => {
 		runObscura: evaluatePage(document),
 	});
 
-	assert.deepEqual(response.results, [{ title: "Example", url: "https://example.com/", snippet: "Example page" }]);
+	assert.deepEqual(normalizePage(response, 20).results, [
+		{ title: "Example", url: "https://example.com/", snippet: "Example page" },
+	]);
 });
 
 test("extracts results without snippets", async () => {
@@ -53,7 +56,7 @@ test("extracts results without snippets", async () => {
 		runObscura: evaluatePage(document),
 	});
 
-	assert.deepEqual(response.results, [{ title: "Example", url: "https://example.com/" }]);
+	assert.deepEqual(normalizePage(response, 20).results, [{ title: "Example", url: "https://example.com/" }]);
 });
 
 test("returns no results when result links are missing", async () => {
@@ -108,7 +111,7 @@ test("limits extracted results to 20", async () => {
 	});
 
 	assert.equal(response.results.length, 20);
-	assert.deepEqual(response.results.at(-1), {
+	assert.deepEqual(normalizePage(response, 20).results.at(-1), {
 		title: "Example",
 		url: "https://example.com/20",
 		snippet: "Example page",

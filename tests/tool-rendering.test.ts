@@ -31,7 +31,7 @@ function createSearchResult(overrides: Partial<SearchDetails> = {}): AgentToolRe
 	return {
 		content: [{ type: "text", text: "1. pnpm\n   https://pnpm.io/" }],
 		details: {
-			backend: "obscura",
+			provider: "ddg-html-search",
 			searchUrl: "https://html.duckduckgo.com/html/?q=pnpm",
 			bytes: 123,
 			results: [{ title: "pnpm", url: "https://pnpm.io/" }],
@@ -63,12 +63,12 @@ function createFetchResult(): AgentToolResult<WebFetchDetails> {
 	};
 }
 
-test("renders the web_search request URL", () => {
+test("renders the web_search query", () => {
 	const component = renderWebSearchCall({ query: "pnpm docs" }, theme);
 
 	const lines = renderLines(component);
 
-	assert.deepEqual(lines, ["Web Search https://html.duckduckgo.com/html/?q=pnpm+docs&kl=wt-wt&kp=-1"]);
+	assert.deepEqual(lines, ["Web Search pnpm docs"]);
 });
 
 test("hides web_search content when collapsed", () => {
@@ -81,18 +81,30 @@ test("hides web_search content when collapsed", () => {
 		elapsedMs: 42,
 	});
 
-	const component = renderWebSearchResult(result, { expanded: false, isPartial: false }, theme, renderContext);
+	const component = renderWebSearchResult(
+		result,
+		{ expanded: false, isPartial: false },
+		theme,
+		renderContext,
+		"DuckDuckGo",
+	);
 
-	assert.deepEqual(renderLines(component), ["✓ · Obscura · 2 results · 123B output · 42ms (ctrl+o to expand)"]);
+	assert.deepEqual(renderLines(component), ["✓ · DuckDuckGo · 2 results · 123B output · 42ms (ctrl+o to expand)"]);
 });
 
 test("shows web_search content when expanded", () => {
 	const result = createSearchResult();
 
-	const component = renderWebSearchResult(result, { expanded: true, isPartial: false }, theme, renderContext);
+	const component = renderWebSearchResult(
+		result,
+		{ expanded: true, isPartial: false },
+		theme,
+		renderContext,
+		"DuckDuckGo",
+	);
 
 	assert.deepEqual(renderLines(component), [
-		"✓ · Obscura · 1 result · 123B output · 3ms · cached",
+		"✓ · DuckDuckGo · 1 result · 123B output · 3ms · cached",
 		"1. pnpm",
 		"   https://pnpm.io/",
 	]);
@@ -158,8 +170,9 @@ test("omits expand hint when collapsed result has no text output", () => {
 		{ expanded: false, isPartial: false },
 		theme,
 		renderContext,
+		"DuckDuckGo",
 	);
 
 	assert.deepEqual(renderLines(fetchComponent), ["✓ markdown · 2.0KB output · 750ms"]);
-	assert.deepEqual(renderLines(searchComponent), ["✓ · Obscura · 1 result · 123B output · 3ms · cached"]);
+	assert.deepEqual(renderLines(searchComponent), ["✓ · DuckDuckGo · 1 result · 123B output · 3ms · cached"]);
 });

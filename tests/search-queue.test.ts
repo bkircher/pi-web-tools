@@ -12,7 +12,7 @@ const toolContext = { cwd: "/project" } as ExtensionToolContext;
 function getSearchTool(runObscura: RunObscura) {
 	return createSearchTool(
 		{ exec: async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false }) },
-		{ runObscura },
+		{ runObscura, readConfig: async () => '{"provider":"ddg-html-search"}' },
 	);
 }
 
@@ -73,7 +73,7 @@ test("rejects cached responses when cancelled", async () => {
 
 	const result = tool.execute("cached", query, controller.signal, undefined, toolContext);
 
-	await assert.rejects(result, { message: "DuckDuckGo search was cancelled" });
+	await assert.rejects(result, { message: "Operation aborted" });
 	assert.equal(calls, 1);
 });
 
@@ -151,11 +151,11 @@ test("cancels queued searches without waiting", async () => {
 	const cancellationBeforeFirstCompleted = cancellation;
 	completeFirst(execution);
 	await firstResult;
-	await assert.rejects(secondResult, { message: "DuckDuckGo search was cancelled" });
+	await assert.rejects(secondResult, { message: "Operation aborted" });
 	await new Promise<void>((resolve) => setImmediate(resolve));
 
 	assert.ok(cancellationBeforeFirstCompleted instanceof Error);
-	assert.equal(cancellationBeforeFirstCompleted.message, "DuckDuckGo search was cancelled");
+	assert.equal(cancellationBeforeFirstCompleted.message, "Operation aborted");
 	assert.equal(secondCalls, 0);
 });
 
@@ -216,11 +216,11 @@ test("cancels searches during the queue delay", async (context) => {
 	await new Promise<void>((resolve) => setImmediate(resolve));
 	const thirdCallsBeforeTimerAdvance = thirdCalls;
 	context.mock.timers.tick(1000);
-	await assert.rejects(secondResult, { message: "DuckDuckGo search was cancelled" });
+	await assert.rejects(secondResult, { message: "Operation aborted" });
 	await thirdResult;
 
 	assert.ok(cancellationDuringDelay instanceof Error);
-	assert.equal(cancellationDuringDelay.message, "DuckDuckGo search was cancelled");
+	assert.equal(cancellationDuringDelay.message, "Operation aborted");
 	assert.equal(secondCalls, 0);
 	assert.equal(thirdCallsBeforeTimerAdvance, 1);
 });
@@ -246,7 +246,7 @@ test("continues queued searches after a failure", async (context) => {
 		toolContext,
 	);
 	await assert.rejects(firstResult, {
-		message: "DuckDuckGo search failed through Obscura: planned queue failure",
+		message: "DuckDuckGo search failed through Obscura",
 	});
 	await Promise.resolve();
 	context.mock.timers.tick(999);
@@ -286,12 +286,14 @@ test("reuses cached results for queued searches", async (context) => {
 	assert.equal(first.details?.cached, false);
 	assert.equal(second.details?.cached, true);
 	assert.deepEqual(first.structuredContent, {
+		provider: "ddg-html-search",
 		query: "queued cache reuse query",
 		searchUrl: "https://html.duckduckgo.com/html/?q=queued+cache+reuse+query&kl=wt-wt&kp=-1",
 		cached: false,
 		results: [{ title: "Example", url: "https://example.com/" }],
 	});
 	assert.deepEqual(second.structuredContent, {
+		provider: "ddg-html-search",
 		query: "queued cache reuse query",
 		searchUrl: "https://html.duckduckgo.com/html/?q=queued+cache+reuse+query&kl=wt-wt&kp=-1",
 		cached: true,
@@ -325,6 +327,7 @@ test("declares annotations and structuredContent for web_search results and empt
 
 	const limited = await tool.execute("limited", { query: "structured", limit: 1 }, undefined, undefined, toolContext);
 	assert.deepEqual(limited.structuredContent, {
+		provider: "ddg-html-search",
 		query: "structured",
 		searchUrl: "https://html.duckduckgo.com/html/?q=structured&kl=wt-wt&kp=-1",
 		cached: false,
@@ -346,6 +349,7 @@ test("declares annotations and structuredContent for web_search results and empt
 	const empty = await emptyTool.execute("empty", { query: "empty" }, undefined, undefined, toolContext);
 	assert.deepEqual(empty.content, [{ type: "text", text: "No search results found." }]);
 	assert.deepEqual(empty.structuredContent, {
+		provider: "ddg-html-search",
 		query: "empty",
 		searchUrl: "https://html.duckduckgo.com/html/?q=empty&kl=wt-wt&kp=-1",
 		cached: false,

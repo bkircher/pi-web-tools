@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ObscuraError, type Exec } from "../extensions/web-tools/shared/obscura.ts";
 import { searchDuckDuckGo, type RunObscura } from "../extensions/web-tools/search/execute.ts";
+import { normalizePage } from "../extensions/web-tools/search/results.ts";
 import { scan as scanOutput } from "../extensions/web-tools/shared/output.ts";
 
 const unusedExec: Exec = async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false });
@@ -16,7 +17,7 @@ async function createExecution(value: unknown, stderr?: string) {
 	const scan = await scanOutput([Buffer.from(JSON.stringify(value))]);
 	assert.equal(scan.truncated, false);
 	return {
-		output: { ...scan, truncation: { ...scan.truncation, totalBytes: 321 } },
+		output: scan,
 		...(stderr ? { stderr } : {}),
 	};
 }
@@ -58,10 +59,8 @@ test("returns normalized search results", async () => {
 		runObscura,
 	});
 
-	assert.deepEqual(response, {
-		backend: "obscura",
+	assert.deepEqual(normalizePage(response, 20), {
 		searchUrl: "https://html.duckduckgo.com/html/?q=fixed+evaluation+test&kl=wt-wt&kp=-1",
-		bytes: 321,
 		results: [{ title: "Example Docs", url: "https://example.com/docs", snippet: "Read more" }],
 		stderr: "browser warning",
 	});
@@ -85,8 +84,9 @@ test("limits search stderr", async () => {
 		runObscura,
 	});
 
-	assert.equal(Buffer.byteLength(response.stderr ?? "", "utf8"), 51_200);
-	assert.match(response.stderr ?? "", /\[Obscura stderr truncated: 2000-line or 50\.0KB limit reached\.\]$/u);
+	const { stderr } = normalizePage(response, 20);
+	assert.equal(Buffer.byteLength(stderr ?? "", "utf8"), 51_200);
+	assert.match(stderr ?? "", /\[Search diagnostic truncated: 2000-line or 50\.0KB limit reached\.\]$/u);
 });
 
 test("reports a DuckDuckGo anti-bot challenge", async (context) => {
@@ -238,14 +238,14 @@ test("reports search cancellation", async () => {
 		runObscura,
 	});
 
-	await assert.rejects(result, { message: "DuckDuckGo search was cancelled" });
+	await assert.rejects(result, { message: "Operation aborted" });
 });
 
 test("reports command failures", async () => {
 	let calls = 0;
 	const runObscura: RunObscura = async () => {
 		calls += 1;
-		throw new Error("obscura fetch failed with exit code 2: navigation failed");
+		throw new ObscuraError("command-failed", "obscura fetch failed with exit code 2: navigation failed");
 	};
 
 	const result = searchDuckDuckGo("command failure test", {

@@ -7,8 +7,10 @@ import {
 	type Request,
 } from "../shared/obscura.js";
 import { formatTruncationNotice, limitText } from "../shared/output.js";
-import { buildSearchUrl, MAX_RESULTS, normalizeResults } from "./duckduckgo.js";
-import type { ResponseData, UntrustedResult } from "./types.js";
+import { buildSearchUrl, resolveResults, type UntrustedResult } from "./duckduckgo.js";
+import { cancellationError, SearchError } from "./errors.js";
+import { MAX_RESULTS } from "./parameters.js";
+import { isRecord, type SearchPage } from "./types.js";
 
 type EvaluationData = {
 	pageUrl: string;
@@ -39,13 +41,8 @@ const SEARCH_EVALUATION_SCRIPT = `(() => {
 	return { pageUrl: location.href, challenge, results };
 })()`;
 
-function errorReason(error: unknown): string {
-	if (error instanceof Error && error.message) return error.message;
-	return String(error);
-}
-
 function throwObscuraFailure(reason: string): never {
-	throw new Error(`DuckDuckGo search failed through Obscura: ${reason}`);
+	throw new SearchError("invalid-response", `DuckDuckGo search failed through Obscura: ${reason}`);
 }
 
 function parseEvaluation(execution: Execution): EvaluationData {
@@ -53,18 +50,14 @@ function parseEvaluation(execution: Execution): EvaluationData {
 		return throwObscuraFailure("Obscura returned truncated evaluation output");
 	}
 
-	let value: unknown;
+	let record: unknown;
 	try {
-		value = JSON.parse(execution.output.text);
+		record = JSON.parse(execution.output.text);
 	} catch {
 		return throwObscuraFailure("Obscura returned invalid JSON");
 	}
 
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		return throwObscuraFailure("Obscura returned an invalid evaluation object");
-	}
-
-	const record = value as Record<string, unknown>;
+	if (!isRecord(record)) return throwObscuraFailure("Obscura returned an invalid evaluation object");
 	if (typeof record.pageUrl !== "string") {
 		return throwObscuraFailure("Obscura returned an invalid pageUrl field");
 	}
@@ -75,12 +68,8 @@ function parseEvaluation(execution: Execution): EvaluationData {
 		return throwObscuraFailure("Obscura returned an invalid results field");
 	}
 
-	const results: UntrustedResult[] = record.results.map((result) => {
-		if (typeof result !== "object" || result === null || Array.isArray(result)) {
-			return throwObscuraFailure("Obscura returned an invalid search result");
-		}
-
-		const rawResult = result as Record<string, unknown>;
+	const results: UntrustedResult[] = record.results.map((rawResult: unknown) => {
+		if (!isRecord(rawResult)) return throwObscuraFailure("Obscura returned an invalid search result");
 		if (
 			typeof rawResult.title !== "string" ||
 			typeof rawResult.href !== "string" ||
@@ -124,8 +113,8 @@ export async function searchDuckDuckGo(
 		signal?: AbortSignal;
 		runObscura?: RunObscura;
 	},
-): Promise<ResponseData> {
-	if (options.signal?.aborted) throw new Error("DuckDuckGo search was cancelled");
+): Promise<SearchPage> {
+	if (options.signal?.aborted) throw cancellationError();
 
 	const searchUrl = buildSearchUrl(query).href;
 	const request: Request = {
@@ -147,35 +136,33 @@ export async function searchDuckDuckGo(
 		});
 	} catch (error) {
 		if (options.signal?.aborted || (error instanceof ObscuraError && error.code === "cancelled")) {
-			throw new Error("DuckDuckGo search was cancelled", { cause: error });
+			throw cancellationError();
 		}
-		if (error instanceof ObscuraError && error.code === "timeout") {
+		if (!(error instanceof ObscuraError)) {
+			throw new SearchError("transport", "DuckDuckGo search failed through Obscura");
+		}
+		if (error.code === "timeout") {
 			const timeoutSeconds = error.processTimeoutSeconds ?? processTimeoutSeconds;
-			throw new Error(`DuckDuckGo search timed out after ${timeoutSeconds} seconds`, { cause: error });
+			throw new SearchError("timeout", `DuckDuckGo search timed out after ${timeoutSeconds} seconds`);
 		}
 		const failure = limitText(
-			`DuckDuckGo search failed through Obscura: ${errorReason(error)}`,
+			`DuckDuckGo search failed through Obscura: ${error.message}`,
 			formatTruncationNotice("DuckDuckGo search failure"),
 		);
-		throw new Error(failure.text, { cause: error });
+		throw new SearchError("transport", failure.text);
 	}
 
-	if (options.signal?.aborted) throw new Error("DuckDuckGo search was cancelled");
+	if (options.signal?.aborted) throw cancellationError();
 
 	const evaluation = parseEvaluation(execution);
 	validateFinalHost(evaluation.pageUrl);
 	if (evaluation.challenge) {
-		throw new Error("DuckDuckGo blocked the search with an anti-bot challenge");
+		throw new SearchError("challenge", "DuckDuckGo blocked the search with an anti-bot challenge");
 	}
 
-	const stderr = execution.stderr
-		? limitText(execution.stderr, formatTruncationNotice("Obscura stderr")).text
-		: undefined;
 	return {
-		backend: "obscura",
 		searchUrl,
-		bytes: execution.output.truncation.totalBytes,
-		results: normalizeResults(evaluation.results),
-		...(stderr ? { stderr } : {}),
+		results: resolveResults(evaluation.results),
+		...(execution.stderr ? { stderr: execution.stderr } : {}),
 	};
 }

@@ -1,9 +1,14 @@
-import type { Result, UntrustedResult } from "./types.js";
+import type { SearchResult } from "./types.js";
+
+/** Untrusted links from DuckDuckGo's evaluation script, including relative and redirected URLs. */
+export type UntrustedResult = {
+	title: string;
+	href: string;
+	snippet?: string;
+};
 
 const DUCKDUCKGO_ORIGIN = "https://html.duckduckgo.com";
 const SEARCH_URL = `${DUCKDUCKGO_ORIGIN}/html/`;
-
-export const MAX_RESULTS = 20;
 
 export function buildSearchUrl(query: string): URL {
 	const url = new URL(SEARCH_URL);
@@ -13,57 +18,27 @@ export function buildSearchUrl(query: string): URL {
 	return url;
 }
 
-function normalizeWhitespace(value: string): string {
-	return value.replace(/\s+/gu, " ").trim();
-}
-
 function isDuckDuckGoHost(hostname: string): boolean {
 	return hostname === "duckduckgo.com" || hostname.endsWith(".duckduckgo.com");
 }
 
-function normalizeResultUrl(href: string): string | undefined {
-	const normalizedHref = href.trim();
-	if (!normalizedHref) return undefined;
-
-	let url: URL;
-	try {
-		url = new URL(normalizedHref, DUCKDUCKGO_ORIGIN);
-	} catch {
-		return undefined;
-	}
-
+function resolveResultUrl(href: string): string | undefined {
+	const link = href.trim();
+	if (!link) return undefined;
+	const url = URL.parse(link, DUCKDUCKGO_ORIGIN);
+	if (!url) return undefined;
 	if (isDuckDuckGoHost(url.hostname) && url.pathname === "/l/") {
-		const redirectUrl = url.searchParams.get("uddg");
-		if (redirectUrl) {
-			try {
-				url = new URL(redirectUrl);
-			} catch {
-				return undefined;
-			}
-		}
+		const target = url.searchParams.get("uddg");
+		if (target) return URL.parse(target)?.href;
 	}
-
-	if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
 	return url.href;
 }
 
-export function normalizeResults(rawResults: UntrustedResult[]): Result[] {
-	const results: Result[] = [];
-	const seen = new Set<string>();
-
-	for (const rawResult of rawResults) {
-		const title = normalizeWhitespace(rawResult.title);
-		const url = normalizeResultUrl(rawResult.href);
-		if (!title || !url || seen.has(url)) continue;
-
-		const snippet = rawResult.snippet === undefined ? undefined : normalizeWhitespace(rawResult.snippet);
-		seen.add(url);
-		results.push({
-			title,
-			url,
-			...(snippet ? { snippet } : {}),
-		});
+export function resolveResults(rawResults: readonly UntrustedResult[]): SearchResult[] {
+	const results: SearchResult[] = [];
+	for (const { title, href, snippet } of rawResults) {
+		const url = resolveResultUrl(href);
+		if (url) results.push({ title, url, snippet });
 	}
-
 	return results;
 }

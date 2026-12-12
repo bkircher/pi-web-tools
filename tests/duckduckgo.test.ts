@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { normalizeResults as normalizeDuckDuckGoResults } from "../extensions/web-tools/search/duckduckgo.ts";
+import { resolveResults, type UntrustedResult } from "../extensions/web-tools/search/duckduckgo.ts";
+import { normalizeResults } from "../extensions/web-tools/search/results.ts";
+
+function normalizeDuckDuckGoResults(rows: UntrustedResult[]) {
+	return normalizeResults(resolveResults(rows), 20);
+}
 
 test("normalizes result text and redirect URLs", () => {
 	const rawResults = [

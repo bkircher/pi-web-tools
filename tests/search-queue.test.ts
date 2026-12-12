@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { Value } from "typebox/value";
 import type { Execution } from "../extensions/web-tools/shared/obscura.ts";
 import { scan as scanOutput } from "../extensions/web-tools/shared/output.ts";
-import { createSearchTool } from "../extensions/web-tools/search/tool.ts";
+import { createSearchTool, outputSchema as webSearchOutputSchema } from "../extensions/web-tools/search/tool.ts";
 import type { RunObscura } from "../extensions/web-tools/search/execute.ts";
 
 const toolContext = { cwd: "/project" } as ExtensionToolContext;
@@ -284,4 +285,71 @@ test("reuses cached results for queued searches", async (context) => {
 	assert.equal(calls, 1);
 	assert.equal(first.details?.cached, false);
 	assert.equal(second.details?.cached, true);
+	assert.deepEqual(first.structuredContent, {
+		query: "queued cache reuse query",
+		searchUrl: "https://html.duckduckgo.com/html/?q=queued+cache+reuse+query&kl=wt-wt&kp=-1",
+		cached: false,
+		results: [{ title: "Example", url: "https://example.com/" }],
+	});
+	assert.deepEqual(second.structuredContent, {
+		query: "queued cache reuse query",
+		searchUrl: "https://html.duckduckgo.com/html/?q=queued+cache+reuse+query&kl=wt-wt&kp=-1",
+		cached: true,
+		results: [{ title: "Example", url: "https://example.com/" }],
+	});
+	assert.equal(Value.Check(webSearchOutputSchema, first.structuredContent), true);
+	assert.equal(Value.Check(webSearchOutputSchema, second.structuredContent), true);
+});
+
+test("declares annotations and structuredContent for web_search results and empty results", async () => {
+	const tool = getSearchTool(async (_request) => {
+		const payload = JSON.stringify({
+			pageUrl: "https://html.duckduckgo.com/html/?q=structured",
+			challenge: false,
+			results: [
+				{ title: "One", href: "https://example.com/1", snippet: "First snippet" },
+				{ title: "Two", href: "https://example.com/2" },
+			],
+		});
+		const output = await scanOutput([Buffer.from(payload)]);
+		assert.equal(output.truncated, false);
+		return { output, stderr: "browser notice" };
+	});
+
+	assert.deepEqual(tool.annotations, {
+		readOnlyHint: true,
+		destructiveHint: false,
+		openWorldHint: true,
+	});
+	assert.equal(tool.outputSchema, webSearchOutputSchema);
+
+	const limited = await tool.execute("limited", { query: "structured", limit: 1 }, undefined, undefined, toolContext);
+	assert.deepEqual(limited.structuredContent, {
+		query: "structured",
+		searchUrl: "https://html.duckduckgo.com/html/?q=structured&kl=wt-wt&kp=-1",
+		cached: false,
+		results: [{ title: "One", url: "https://example.com/1", snippet: "First snippet" }],
+		stderr: "browser notice",
+	});
+	assert.equal(Value.Check(webSearchOutputSchema, limited.structuredContent), true);
+
+	const emptyTool = getSearchTool(async () => {
+		const payload = JSON.stringify({
+			pageUrl: "https://html.duckduckgo.com/html/?q=empty",
+			challenge: false,
+			results: [],
+		});
+		const output = await scanOutput([Buffer.from(payload)]);
+		assert.equal(output.truncated, false);
+		return { output };
+	});
+	const empty = await emptyTool.execute("empty", { query: "empty" }, undefined, undefined, toolContext);
+	assert.deepEqual(empty.content, [{ type: "text", text: "No search results found." }]);
+	assert.deepEqual(empty.structuredContent, {
+		query: "empty",
+		searchUrl: "https://html.duckduckgo.com/html/?q=empty&kl=wt-wt&kp=-1",
+		cached: false,
+		results: [],
+	});
+	assert.equal(Value.Check(webSearchOutputSchema, empty.structuredContent), true);
 });

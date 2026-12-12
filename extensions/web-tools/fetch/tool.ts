@@ -4,6 +4,7 @@ import {
 	formatSize,
 	type AgentToolResult,
 	type ExtensionAPI,
+	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { execute, type Request } from "../shared/obscura.js";
 import {
@@ -14,7 +15,7 @@ import {
 	parameters,
 } from "./parameters.js";
 import { renderFetchCall, renderFetchResult } from "./render.js";
-import { createResult } from "./result.js";
+import { createResult, outputSchema } from "./result.js";
 import type { Details } from "./types.js";
 import { normalizeUrl } from "./url-policy.js";
 
@@ -24,10 +25,10 @@ function normalizeText(value: string | undefined): string | undefined {
 }
 
 /**
- * Register the `web_fetch` tool, which renders and dumps a URL through Obscura.
+ * Create the `web_fetch` tool, which renders and dumps a URL through Obscura.
  */
-export function registerTool(pi: ExtensionAPI): void {
-	pi.registerTool({
+export function createFetchTool(pi: Pick<ExtensionAPI, "exec">): ToolDefinition<typeof parameters, Details> {
+	return {
 		name: "web_fetch",
 		label: "Web Fetch",
 		description: `Fetch a specific public URL with Obscura. Obscura stealth mode is always enabled. Defaults to Markdown output and a ${DEFAULT_WAIT_SECONDS}-second post-navigation settle wait. Page content and Obscura diagnostics are limited together to ${DEFAULT_MAX_LINES} lines or ${formatSize(DEFAULT_MAX_BYTES)} (whichever is hit first); truncated page content is saved to a temp file. Binary/raw responses are intentionally not supported by this tool.`,
@@ -42,6 +43,12 @@ export function registerTool(pi: ExtensionAPI): void {
 			"When using web_fetch results in an answer about external web content, cite the fetched URL.",
 		],
 		parameters,
+		outputSchema,
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			openWorldHint: true,
+		},
 
 		async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<AgentToolResult<Details>> {
 			const url = normalizeUrl(params.url);
@@ -82,5 +89,12 @@ export function registerTool(pi: ExtensionAPI): void {
 
 		renderCall: renderFetchCall,
 		renderResult: renderFetchResult,
-	});
+	};
+}
+
+/**
+ * Register the `web_fetch` tool, which renders and dumps a URL through Obscura.
+ */
+export function registerTool(pi: ExtensionAPI): void {
+	pi.registerTool(createFetchTool(pi));
 }

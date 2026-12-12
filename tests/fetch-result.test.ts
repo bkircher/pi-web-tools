@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createResult as createWebFetchResult } from "../extensions/web-tools/fetch/result.ts";
-import type { Request as ObscuraRequest } from "../extensions/web-tools/shared/obscura.ts";
+import { Value } from "typebox/value";
+import {
+	createResult as createWebFetchResult,
+	outputSchema as webFetchOutputSchema,
+} from "../extensions/web-tools/fetch/result.ts";
+import { createFetchTool } from "../extensions/web-tools/fetch/tool.ts";
+import type { Exec, Request as ObscuraRequest } from "../extensions/web-tools/shared/obscura.ts";
 import { scan as scanOutput } from "../extensions/web-tools/shared/output.ts";
 
 const request: ObscuraRequest = {
@@ -118,4 +123,105 @@ test("returns a UTF-8 prefix for an oversized first line", async () => {
 			text: "éé\n\n[Output truncated: first line exceeds the 5B output limit. Showing the first 4B of 6B. Full output saved to: /retained/output.txt]",
 		},
 	]);
+	assert.deepEqual(result.structuredContent, {
+		url: "https://example.com/docs",
+		mode: "dump",
+		dump: "markdown",
+		output: "éé",
+		truncated: true,
+		totalBytes: 6,
+		totalLines: 1,
+		fullOutputPath: "/retained/output.txt",
+	});
+	assert.equal(Value.Check(webFetchOutputSchema, result.structuredContent), true);
+});
+
+test("declares read-only open-world annotations and outputSchema on web_fetch", () => {
+	const exec: Exec = async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false });
+	const tool = createFetchTool({ exec });
+
+	assert.deepEqual(tool.annotations, {
+		readOnlyHint: true,
+		destructiveHint: false,
+		openWorldHint: true,
+	});
+	assert.equal(tool.outputSchema, webFetchOutputSchema);
+});
+
+test("returns structuredContent without stderr mixed into output", async () => {
+	const output = await scanOutput([Buffer.from("Page content")]);
+	assert.equal(output.truncated, false);
+	const result = createWebFetchResult(request, { output, stderr: "browser warning" }, 42);
+
+	assert.deepEqual(result.structuredContent, {
+		url: "https://example.com/docs",
+		mode: "dump",
+		dump: "markdown",
+		output: "Page content",
+		truncated: false,
+		totalBytes: 12,
+		totalLines: 1,
+		stderr: "browser warning",
+	});
+	assert.equal(Value.Check(webFetchOutputSchema, result.structuredContent), true);
+});
+
+test("returns empty output string in structuredContent when page has no content", async () => {
+	const output = await scanOutput([]);
+	assert.equal(output.truncated, false);
+	const result = createWebFetchResult(request, { output }, 5);
+
+	assert.deepEqual(result.content, [{ type: "text", text: "No content returned." }]);
+	assert.deepEqual(result.structuredContent, {
+		url: "https://example.com/docs",
+		mode: "dump",
+		dump: "markdown",
+		output: "",
+		truncated: false,
+		totalBytes: 0,
+		totalLines: 0,
+	});
+	assert.equal(Value.Check(webFetchOutputSchema, result.structuredContent), true);
+});
+
+test("returns structuredContent for truncated dump and eval modes", async () => {
+	const truncatedOutput = await scanOutput([Buffer.from("alpha\nbeta\n")], { maxBytes: 100, maxLines: 1 });
+	assert.equal(truncatedOutput.truncated, true);
+	const dumpResult = createWebFetchResult(
+		request,
+		{ output: { ...truncatedOutput, fullOutputPath: "/retained/output.txt" } },
+		7,
+	);
+	assert.deepEqual(dumpResult.structuredContent, {
+		url: "https://example.com/docs",
+		mode: "dump",
+		dump: "markdown",
+		output: "alpha",
+		truncated: true,
+		totalBytes: 11,
+		totalLines: 2,
+		fullOutputPath: "/retained/output.txt",
+	});
+	assert.equal(Value.Check(webFetchOutputSchema, dumpResult.structuredContent), true);
+
+	const evalOutput = await scanOutput([Buffer.from("Example Title")]);
+	assert.equal(evalOutput.truncated, false);
+	const evalRequest: ObscuraRequest = {
+		mode: "eval",
+		script: "document.title",
+		url: "https://example.com/docs",
+		waitUntil: "load",
+		wait: 0,
+		timeout: 10,
+	};
+	const evalResult = createWebFetchResult(evalRequest, { output: evalOutput }, 9);
+	assert.deepEqual(evalResult.structuredContent, {
+		url: "https://example.com/docs",
+		mode: "eval",
+		output: "Example Title",
+		truncated: false,
+		totalBytes: 13,
+		totalLines: 1,
+	});
+	assert.equal(Value.Check(webFetchOutputSchema, evalResult.structuredContent), true);
 });

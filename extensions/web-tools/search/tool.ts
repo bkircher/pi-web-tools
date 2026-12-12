@@ -1,5 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
+import type { JsonValue } from "@earendil-works/pi-ai";
 import type { AgentToolResult, ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type Static, Type } from "typebox";
 import { searchDuckDuckGo, type RunObscura } from "./execute.js";
 import { DEFAULT_RESULT_LIMIT, parameters } from "./parameters.js";
 import { renderSearchCall, renderSearchResult } from "./render.js";
@@ -149,6 +151,22 @@ function formatResults(results: Result[]): string {
 		.join("\n\n");
 }
 
+export const outputSchema = Type.Object({
+	query: Type.String(),
+	searchUrl: Type.String(),
+	cached: Type.Boolean(),
+	results: Type.Array(
+		Type.Object({
+			title: Type.String(),
+			url: Type.String(),
+			snippet: Type.Optional(Type.String()),
+		}),
+	),
+	stderr: Type.Optional(Type.String()),
+});
+
+export type SearchOutput = Static<typeof outputSchema>;
+
 /**
  * Create the `web_search` tool, which searches DuckDuckGo through Obscura.
  */
@@ -169,6 +187,12 @@ export function createSearchTool(
 			"When using web_search results in an answer, cite the relevant result URLs.",
 		],
 		parameters,
+		outputSchema,
+		annotations: {
+			readOnlyHint: true,
+			destructiveHint: false,
+			openWorldHint: true,
+		},
 
 		async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<AgentToolResult<Details>> {
 			const query = params.query.trim();
@@ -194,16 +218,26 @@ export function createSearchTool(
 				results,
 			};
 
+			const structuredContent: SearchOutput = {
+				query,
+				searchUrl: response.searchUrl,
+				cached,
+				results,
+				...(response.stderr ? { stderr: response.stderr } : {}),
+			};
+
 			if (results.length === 0) {
 				return {
 					content: [{ type: "text", text: "No search results found." }],
 					details,
+					structuredContent: structuredContent as JsonValue,
 				};
 			}
 
 			return {
 				content: [{ type: "text", text: formatResults(results) }],
 				details,
+				structuredContent: structuredContent as JsonValue,
 			};
 		},
 

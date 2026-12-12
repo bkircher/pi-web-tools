@@ -1,9 +1,10 @@
 import type { Exec } from "../../shared/obscura.js";
 import type { SearchPolicy } from "../runner.js";
 import type { SearchProvider } from "../types.js";
-import { brave, createBraveSearch } from "./brave-search.js";
+import { brave, createBraveSearch } from "./brave-search/index.js";
 import { createDdgHtmlSearch, ddg, ddgPolicy, type RunObscura } from "./ddg-html-search/index.js";
 import { createHttpClient, type HttpOptions } from "./http.js";
+import { createPerplexityFastSearch, perplexity } from "./perplexity-fast-search/index.js";
 
 type ProviderFactory = {
 	readonly name: string;
@@ -37,6 +38,11 @@ export function createProviderRegistry(
 		name: ddg.name,
 		policy: ddgPolicy,
 		create: () => createDdgHtmlSearch(exec, runObscura),
+	});
+	providers.set(perplexity.id, {
+		name: perplexity.name,
+		requiresApiKey: true,
+		create: (apiKey) => createPerplexityFastSearch(apiKey, postJson),
 	});
 
 	return { defaultId: brave.id, providers };

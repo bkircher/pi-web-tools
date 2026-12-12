@@ -1,6 +1,6 @@
-import { SearchError } from "../errors.js";
-import { isRecord, type SearchProvider } from "../types.js";
-import { readResults, type HttpClient } from "./http.js";
+import { SearchError } from "../../errors.js";
+import { isRecord, type SearchProvider } from "../../types.js";
+import { readResults, type HttpClient } from "../http.js";
 
 export const brave = { id: "brave-search", name: "Brave Search" } as const;
 const MAX_QUERY_WORDS = 75;

@@ -1,5 +1,6 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { selectProvider, type ReadConfig } from "./config.js";
+import type { ReadConfig } from "../shared/config.js";
+import { selectProvider } from "./config.js";
 import { throwIfAborted } from "./errors.js";
 import { parameters, validateParameters } from "./parameters.js";
 import { createProviderRegistry, type ProviderDependencies, type ProviderRegistry } from "./providers/index.js";

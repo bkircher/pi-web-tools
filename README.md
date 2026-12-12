@@ -3,68 +3,46 @@ pi-web-tools
 
 Adds two tools to the [pi] coding agent:
 
- -  `web_search`, which uses Brave Search (default) or DuckDuckGo, and
- -  `web_fetch`, which fetches pages.
-
-Brave Search requires an API key but no browser. DuckDuckGo and `web_fetch`
-require the [Obscura headless browser] CLI (`obscura`) on `PATH`.
+ -  `web_search` finds pages using your chosen search provider.
+ -  `web_fetch` reads pages with [Obscura].
 
 [pi]: https://github.com/earendil-works/pi
-[Obscura headless browser]: https://github.com/h4ckf0r0day/obscura
+[Obscura]: https://github.com/h4ckf0r0day/obscura
 
 
-Search providers
-----------------
+Configuration
+-------------
 
-Choose the provider for `web_search` in `web-search.json` in pi's agent
-directory (normally `~/.pi/agent/web-search.json`). The tool reads this file
-before every search, including cache hits. To switch providers, change the
-`provider` field. No restart is needed.
+The shared configuration file is `web-tools.json` in pi's agent directory
+(normally `~/.pi/agent/web-tools.json`).
 
-Only the selected provider receives your query. The tool never retries or
-switches providers on an error, a challenge, or an empty result. This setting
-does not affect `web_fetch`.
-
-### Brave Search (default)
-
-Create `web-search.json` with your Brave Web Search API key. Keep the directory
-private and set the file mode to `0600` because the key is stored in plain text.
+Example using [Brave Search], the default provider:
 
 ~~~~ json
 {
   "providers": {
-    "brave-search": {
-      "apiKey": "<Brave Search API key>"
-    }
+    "brave-search": { "apiKey": "<your key>" }
   }
 }
 ~~~~
 
-Omitting `provider` selects `brave-search`. Without a valid key, the search
-fails. Each cache miss sends one request to the [Brave Web Search API] using
-[POST] and may incur charges on your Brave account. Queries are limited to
-75 words. Only web results are returned.
+### Search providers
 
-[Brave Web Search API]: https://api-dashboard.search.brave.com/api-reference/web/search/get/index.html.md
-[POST]: https://api-dashboard.search.brave.com/api-reference/web/search/post/index.html.md
+Follow the setup guide for your provider:
 
-### DuckDuckGo HTML
+ -  [Brave Search] (default) — API key
+ -  [DuckDuckGo] — Obscura CLI, no API key
+ -  [Perplexity Fast Search] — API key
 
-Install [Obscura][Obscura headless browser] and make sure `obscura` is on
-`PATH`. No API key is required. Set `web-search.json` to:
+`web_search` reads `provider` and `providers` before every search, including
+cache hits. Change `provider` to switch without restarting pi.
 
-~~~~ json
-{"provider": "ddg-html-search"}
-~~~~
+Only the selected provider receives your query. The tool never retries or
+switches providers automatically. This setting does not affect `web_fetch`.
 
-Obscura runs a fixed script on DuckDuckGo's HTML search page. The provider
-checks the final host and reports an error if it detects an anti-bot challenge.
-DuckDuckGo searches run one at a time, with at least one second between queued
-starts.
-
-The provider extracts up to 20 results per search. The tool applies `limit`
-after caching, so increasing it for the same query does not trigger another
-search while the results are cached.
+[Brave Search]: extensions/web-tools/search/providers/brave-search/README.md
+[DuckDuckGo]: extensions/web-tools/search/providers/ddg-html-search/README.md
+[Perplexity Fast Search]: extensions/web-tools/search/providers/perplexity-fast-search/README.md
 
 
 Tools
@@ -74,7 +52,7 @@ Tools
 
 Returns ranked titles, URLs, and optional snippets without fetching the result
 pages. Use `web_search` for discovery and `web_fetch` to read a specific page.
-See [Providers](#providers) for setup.
+See [Search providers](#search-providers) for setup.
 
 Parameters:
 
@@ -83,7 +61,7 @@ Parameters:
 
 ### `web_fetch`
 
-Fetches a specific URL with the [`obscura`] CLI.
+Fetches a specific URL. Requires the [Obscura] CLI (`obscura`) on `PATH`.
 
 Behavior:
 
@@ -138,13 +116,3 @@ Output limits:
     diagnostics are not retained.
  -  Obscura page output is scanned from disk using constant memory; only the
     bounded preview returned to the model is retained in memory.
-
-[`obscura`]: https://github.com/h4ckf0r0day/obscura
-
-
-Links
------
-
- -  DuckDuckGo URL parameters:
-    <https://duckduckgo.com/duckduckgo-help-pages/settings/params>
- -  Obscura headless browser: <https://github.com/h4ckf0r0day/obscura>

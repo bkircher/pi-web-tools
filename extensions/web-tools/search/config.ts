@@ -1,14 +1,7 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
+import { CONFIG_FILE, readConfigFile, type ReadConfig } from "../shared/config.js";
 import { SearchError, throwIfAborted, waitFor } from "./errors.js";
 import type { ProviderRegistry } from "./providers/index.js";
 import { isRecord } from "./types.js";
-
-const CONFIG_FILE = "web-search.json";
-export type ReadConfig = (path: string, signal: AbortSignal) => Promise<string>;
-
-const readConfig: ReadConfig = (path, signal) => readFile(path, { encoding: "utf8", signal });
 
 function configurationError(message: string): SearchError {
 	return new SearchError("configuration", `${CONFIG_FILE}: ${message}`);
@@ -21,10 +14,10 @@ function requireApiKey(id: string, key: unknown): string {
 	return key;
 }
 
-async function loadConfig(signal: AbortSignal, read: ReadConfig): Promise<Record<string, unknown>> {
+async function loadConfig(signal: AbortSignal, read?: ReadConfig): Promise<Record<string, unknown>> {
 	let text: string;
 	try {
-		text = await waitFor(read(join(getAgentDir(), CONFIG_FILE), signal), signal);
+		text = await waitFor(readConfigFile(signal, read), signal);
 	} catch (error) {
 		throwIfAborted(signal);
 		if (isRecord(error) && error.code === "ENOENT") return {};
@@ -43,7 +36,7 @@ async function loadConfig(signal: AbortSignal, read: ReadConfig): Promise<Record
 }
 
 /** Select from one snapshot. Neither the file nor the key is kept by the registry. */
-export async function selectProvider(registry: ProviderRegistry, signal: AbortSignal, read: ReadConfig = readConfig) {
+export async function selectProvider(registry: ProviderRegistry, signal: AbortSignal, read?: ReadConfig) {
 	throwIfAborted(signal);
 	const config = await loadConfig(signal, read);
 	throwIfAborted(signal);

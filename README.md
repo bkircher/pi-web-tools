@@ -26,6 +26,8 @@ Example using [Brave Search], the default provider:
 }
 ~~~~
 
+[Brave Search]: extensions/web-tools/search/providers/brave-search/README.md
+
 ### Search providers
 
 Follow the setup guide for your provider:
@@ -40,7 +42,6 @@ cache hits. Change `provider` to switch without restarting pi.
 Only the selected provider receives your query. The tool never retries or
 switches providers automatically. This setting does not affect `web_fetch`.
 
-[Brave Search]: extensions/web-tools/search/providers/brave-search/README.md
 [DuckDuckGo]: extensions/web-tools/search/providers/ddg-html-search/README.md
 [Perplexity Fast Search]: extensions/web-tools/search/providers/perplexity-fast-search/README.md
 

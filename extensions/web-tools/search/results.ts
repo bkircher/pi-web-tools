@@ -114,17 +114,33 @@ export function createSearchResult(page: NormalizedPage, metadata: SearchMetadat
 		...(page.truncated ? { truncated: true } : {}),
 	};
 
+	const originalResultCount = output.results.length;
+
 	// Normalized rows are single-line fields, so even 20 rows fit the line budget.
 	// Details contain the entire structured result, including JSON escaping.
-	while (true) {
-		const text = formatResults(output, page.results.length === 0);
+	function measure(candidate: SearchOutput) {
+		const text = formatResults(candidate, originalResultCount === 0);
 		const bytes = Buffer.byteLength(text);
-		const details = { ...output, limit, elapsedMs, bytes };
+		const details = { ...candidate, limit, elapsedMs, bytes, originalResultCount };
 		const excess = Math.max(bytes, Buffer.byteLength(JSON.stringify(details))) - DEFAULT_MAX_BYTES;
-		if (excess <= 0) return { content: [{ type: "text", text }], structuredContent: output, details };
-
-		// Account for the notice and flag before deciding how much to remove.
-		if (!output.truncated) output.truncated = true;
-		else trimOutput(output, excess);
+		return { text, details, excess };
 	}
+
+	let measured = measure(output);
+	if (measured.excess > 0) {
+		output.truncated = true;
+		// A title and URL that cannot fit alone must not crowd out later rows.
+		// Snippets and diagnostics can still be shortened, so ignore them here.
+		output.results = output.results.filter(({ title, url }) => {
+			const single = { ...output, results: [{ title, url }], stderr: undefined };
+			return measure(single).excess <= 0;
+		});
+		measured = measure(output);
+	}
+
+	while (measured.excess > 0) {
+		trimOutput(output, measured.excess);
+		measured = measure(output);
+	}
+	return { content: [{ type: "text", text: measured.text }], structuredContent: output, details: measured.details };
 }

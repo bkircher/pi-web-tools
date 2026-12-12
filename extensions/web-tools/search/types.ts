@@ -39,6 +39,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export type Details = SearchOutput & {
 	limit: number;
+	/** Results within the requested limit, before output truncation. */
+	originalResultCount: number;
 	elapsedMs: number;
 	bytes: number;
 };

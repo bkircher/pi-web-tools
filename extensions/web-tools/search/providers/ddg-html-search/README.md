@@ -1,10 +1,11 @@
-# DuckDuckGo
+DuckDuckGo
+==========
 
 [Install Obscura] and make sure `obscura` is on `PATH`. No API key is needed.
 Set `provider` in `web-tools.json`:
 
 ~~~~ json
-{"provider": "ddg-html-search"}
+{ "provider": "ddg-html-search" }
 ~~~~
 
 The provider reads DuckDuckGo's HTML results, checks the final host and

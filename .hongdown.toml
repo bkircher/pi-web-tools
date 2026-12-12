@@ -12,7 +12,7 @@ proper_nouns = [
 ]
 
 [code_block.formatters]
-javascript = ["deno", "fmt", "--ext=js", "-"]
-json = ["deno", "fmt", "--ext=jsonc", "-"]
-jsonc = ["deno", "fmt", "--ext=jsonc", "-"]
-typescript = ["deno", "fmt", "--ext=ts", "-"]
+javascript = ["dprint", "fmt", "--config-discovery=global", "--stdin", "block.js"]
+json = ["dprint", "fmt", "--config-discovery=global", "--stdin", "block.jsonc"]
+jsonc = ["dprint", "fmt", "--config-discovery=global", "--stdin", "block.jsonc"]
+typescript = ["dprint", "fmt", "--config-discovery=global", "--stdin", "block.ts"]

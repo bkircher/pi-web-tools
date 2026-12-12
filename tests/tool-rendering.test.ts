@@ -34,6 +34,7 @@ function createSearchResult(overrides: Partial<SearchDetails> = {}): AgentToolRe
 			provider: "ddg-html-search",
 			searchUrl: "https://html.duckduckgo.com/html/?q=pnpm",
 			bytes: 123,
+			originalResultCount: overrides.results?.length ?? 1,
 			results: [{ title: "pnpm", url: "https://pnpm.io/" }],
 			query: "pnpm",
 			limit: 10,
@@ -91,6 +92,20 @@ test("hides web_search content when collapsed", () => {
 
 	assert.deepEqual(renderLines(component), ["✓ · DuckDuckGo · 2 results · 123B output · 42ms (ctrl+o to expand)"]);
 });
+
+for (const [scenario, details, expected] of [
+	["omits every row", { originalResultCount: 2, truncated: true }, /^Results omitted · /u],
+	["finds nothing", { originalResultCount: 0 }, /^No results · /u],
+	["only truncates diagnostics", { originalResultCount: 0, truncated: true, stderr: "warning" }, /^No results · /u],
+] as const) {
+	test(`labels the summary correctly when web_search ${scenario}`, () => {
+		const result = createSearchResult({ results: [], ...details });
+
+		const component = renderWebSearchResult(result, { expanded: false, isPartial: false }, theme, renderContext);
+
+		assert.match(renderLines(component)[0], expected);
+	});
+}
 
 test("shows web_search content when expanded", () => {
 	const result = createSearchResult();

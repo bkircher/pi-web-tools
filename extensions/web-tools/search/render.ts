@@ -33,9 +33,10 @@ export function renderSearchResult(
 	}
 
 	const count = details.results.length;
+	const emptyStatus = details.originalResultCount > 0 ? "Results omitted" : "No results";
 	const stderr = details.stderr;
 	const summary = [
-		count === 0 ? "No results" : "✓",
+		count === 0 ? emptyStatus : "✓",
 		escapeControls(providerName ?? details.provider ?? "Web Search"),
 		count === 0 ? undefined : `${count} ${count === 1 ? "result" : "results"}`,
 		`${formatSize(details.bytes)} output`,
